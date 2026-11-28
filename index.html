@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KENKA LIVE P2P - サーバー不要リアルタイム喧嘩配信</title>
+  <!-- PeerJS (P2Pで映像・音声・チャットデータを直接やり取り) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+    }
+
+    body {
+      background-color: #0b0b0e;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    header {
+      background: linear-gradient(90deg, #1a0505 0%, #3a0000 50%, #1a0505 100%);
+      border-bottom: 2px solid #ff1e1e;
+      padding: 10px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 15px rgba(255, 30, 30, 0.3);
+      z-index: 10;
+    }
+
+    .logo {
+      font-size: 1.4rem;
+      font-weight: 900;
+      letter-spacing: 2px;
+      color: #fff;
+      text-shadow: 0 0 10px #ff1e1e;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .live-badge {
+      background-color: #ff1e1e;
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: bold;
+      padding: 3px 8px;
+      border-radius: 4px;
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.85rem;
+    }
+
+    .room-badge {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 5px 12px;
+      border-radius: 20px;
+      border: 1px solid #555;
+    }
+
+    .main-container {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .stream-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background-color: #000;
+      position: relative;
+    }
+
+    .vs-banner {
+      background: linear-gradient(90deg, #990000 0%, #111 48%, #111 52%, #004499 100%);
+      padding: 10px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #333;
+    }
+
+    .fighter { font-weight: bold; font-size: 1.05rem; }
+    .fighter.red { color: #ff6b6b; }
+    .fighter.blue { color: #6bb5ff; }
+    .vs-text {
+      font-size: 1.3rem;
+      font-weight: 900;
+      font-style: italic;
+      color: #ffcc00;
+      text-shadow: 0 0 8px rgba(255, 204, 0, 0.8);
+    }
+
+    .video-wrapper {
+      position: relative;
+      width: 100%;
+      flex: 1;
+      background: radial-gradient(circle at center, #221111 0%, #050505 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+
+    /* 接続パネル */
+    .setup-panel {
+      background: rgba(20, 20, 26, 0.95);
+      border: 1px solid #333;
+      padding: 25px;
+      border-radius: 10px;
+      text-align: center;
+      max-width: 440px;
+      width: 90%;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+      z-index: 5;
+    }
+
+    .setup-panel h2 {
+      color: #ff3b3b;
+      margin-bottom: 10px;
+      font-size: 1.4rem;
+    }
+
+    .setup-panel p {
+      color: #bbb;
+      font-size: 0.85rem;
+      margin-bottom: 18px;
+      line-height: 1.5;
+    }
+
+    .setup-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setup-input {
+      background: #0b0b0e;
+      border: 1px solid #444;
+      color: #fff;
+      padding: 10px;
+      border-radius: 5px;
+      font-size: 0.95rem;
+      text-align: center;
+    }
+
+    .btn-primary {
+      background: linear-gradient(45deg, #ff1e1e, #b30000);
+      color: white;
+      border: none;
+      padding: 12px;
+      font-size: 1rem;
+      font-weight: bold;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .btn-secondary {
+      background: linear-gradient(45deg, #1155cc, #003388);
+      color: white;
+      border: none;
+      padding: 12px;
+      font-size: 1rem;
+      font-weight: bold;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover, .btn-secondary:hover { opacity: 0.9; }
+
+    .overlay-ui {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .rec-indicator {
+      background: rgba(0, 0, 0, 0.75);
+      padding: 5px 10px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: #ff4444;
+      border: 1px solid rgba(255, 68, 68, 0.4);
+    }
+
+    .danmaku-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .danmaku-item {
+      position: absolute;
+      white-space: nowrap;
+      font-weight: bold;
+      font-size: 1.25rem;
+      text-shadow: 2px 2px 3px #000, -1px -1px 2px #000;
+      animation: flowLeft 6s linear forwards;
+    }
+
+    @keyframes flowLeft {
+      from { transform: translateX(100vw); }
+      to { transform: translateX(-100%); }
+    }
+
+    .stream-footer {
+      background-color: #141418;
+      padding: 12px 20px;
+      border-top: 1px solid #2a2a30;
+    }
+
+    .voltage-container { margin-bottom: 10px; }
+    .voltage-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      font-weight: bold;
+      margin-bottom: 4px;
+    }
+
+    .voltage-bar-bg {
+      width: 100%;
+      height: 12px;
+      background-color: #004499;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .voltage-bar-fill {
+      width: 50%;
+      height: 100%;
+      background: linear-gradient(90deg, #ff1e1e, #ff7b00);
+      transition: width 0.3s ease;
+    }
+
+    .action-buttons { display: flex; gap: 10px; }
+    .vote-btn {
+      flex: 1;
+      padding: 9px;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+      color: #fff;
+      cursor: pointer;
+    }
+    .vote-red { background-color: #cc1111; }
+    .vote-blue { background-color: #1155cc; }
+
+    /* チャット欄 */
+    .chat-section {
+      width: 360px;
+      background-color: #121216;
+      border-left: 1px solid #2a2a30;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .chat-header {
+      padding: 12px 15px;
+      background-color: #18181d;
+      border-bottom: 1px solid #2a2a30;
+      font-weight: bold;
+      font-size: 0.9rem;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .chat-messages {
+      flex: 1;
+      padding: 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .chat-msg {
+      font-size: 0.9rem;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .chat-user { font-weight: bold; margin-right: 6px; }
+
+    .superchat {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      padding: 8px 10px;
+      border-radius: 6px;
+      border-left: 4px solid #fde047;
+    }
+
+    .superchat-amount {
+      font-weight: 900;
+      color: #fef08a;
+      font-size: 0.85rem;
+      display: block;
+    }
+
+    .chat-input-area {
+      padding: 10px;
+      background-color: #18181d;
+      border-top: 1px solid #2a2a30;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .input-row { display: flex; gap: 6px; }
+    .name-input {
+      width: 85px;
+      background: #0b0b0e;
+      border: 1px solid #333;
+      color: #fff;
+      padding: 8px;
+      border-radius: 4px;
+    }
+    .msg-input {
+      flex: 1;
+      background: #0b0b0e;
+      border: 1px solid #333;
+      color: #fff;
+      padding: 8px 10px;
+      border-radius: 4px;
+    }
+
+    .btn-send {
+      background-color: #ff1e1e;
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 4px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .gift-row { display: flex; gap: 5px; }
+    .btn-gift {
+      flex: 1;
+      background-color: #25252d;
+      border: 1px solid #3f3f4a;
+      color: #ffd700;
+      padding: 5px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    @media (max-width: 768px) {
+      .main-container { flex-direction: column; }
+      .chat-section { width: 100%; height: 45vh; border-left: none; border-top: 1px solid #2a2a30; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo">
+      <span class="live-badge">P2P LIVE</span>
+      KENKA LIVE
+    </div>
+    <div class="status-bar">
+      <span class="room-badge" id="viewerCountBadge">視聴者: 0人</span>
+      <span class="room-badge" id="connectionStatus">未接続</span>
+    </div>
+  </header>
+
+  <div class="main-container">
+    <div class="stream-section">
+      <div class="vs-banner">
+        <div class="fighter red">🔥 赤コーナー (挑戦者)</div>
+        <div class="vs-text">VS</div>
+        <div class="fighter blue">⚡ 青コーナー (王者)</div>
+      </div>
+
+      <div class="video-wrapper">
+        <video id="videoPlayer" autoplay playsinline></video>
+
+        <!-- 配信開始・視聴パネル -->
+        <div class="setup-panel" id="setupPanel">
+          <h2>💥 P2Pダイレクト生配信</h2>
+          <p>同じ「部屋ID」を入力するだけで、映像・音声・チャット・スパチャが直接繋がります。</p>
+          <div class="setup-group">
+            <input type="text" id="roomIdInput" class="setup-input" value="kenka-battle-777" placeholder="部屋ID (半角英数字)">
+            <button class="btn-primary" onclick="startHost()">🎥 配信者として生配信を開始</button>
+            <button class="btn-secondary" onclick="joinViewer()">👀 視聴者として参加する</button>
+          </div>
+        </div>
+
+        <div class="overlay-ui">
+          <div class="rec-indicator" id="timerDisplay">● STAND BY</div>
+        </div>
+
+        <div class="danmaku-layer" id="danmakuLayer"></div>
+      </div>
+
+      <div class="stream-footer">
+        <div class="voltage-container">
+          <div class="voltage-labels">
+            <span style="color:#ff6b6b;">赤コーナー 応援 <span id="redPercent">50</span>%</span>
+            <span style="color:#6bb5ff;"><span id="bluePercent">50</span>% 青コーナー 応援</span>
+          </div>
+          <div class="voltage-bar-bg">
+            <div class="voltage-bar-fill" id="voltageBar"></div>
+          </div>
+        </div>
+        <div class="action-buttons">
+          <button class="vote-btn vote-red" onclick="sendVote('red')">🔥 赤コーナーを応援 (+1)</button>
+          <button class="vote-btn vote-blue" onclick="sendVote('blue')">⚡ 青コーナーを応援 (+1)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-section">
+      <div class="chat-header">
+        <span>P2Pリアルタイムチャット</span>
+        <span style="color:#4ade80; font-size:0.8rem;">● 弾幕ON</span>
+      </div>
+      <div class="chat-messages" id="chatMessages"></div>
+      <div class="chat-input-area">
+        <div class="gift-row">
+          <button class="btn-gift" onclick="sendGift(500, '🔥 喧嘩上等スパチャ')">¥500 喧嘩上等</button>
+          <button class="btn-gift" onclick="sendGift(3000, '💣 場外乱闘スパチャ')">¥3,000 場外乱闘</button>
+          <button class="btn-gift" onclick="sendGift(10000, '👑 覇王降臨スパチャ')">¥10,000 覇王降臨</button>
+        </div>
+        <div class="input-row">
+          <input type="text" id="userNameInput" class="name-input" placeholder="名前" value="視聴者">
+          <input type="text" id="chatInput" class="msg-input" placeholder="コメントを入力..." onkeypress="if(event.key==='Enter') sendComment()">
+          <button class="btn-send" onclick="sendComment()">送信</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let peer = null;
+    let isHost = false;
+    let localStream = null;
+    let hostDataConn = null;          // 視聴者側：配信者へのデータ接続
+    let viewerDataConns = [];         // 配信者側：全視聴者のデータ接続リスト
+    let votes = { red: 50, blue: 50 };
+    let timerInterval = null;
+
+    // 1. 【配信者】カメラ・マイク起動＆P2Pホスト待機
+    async function startHost() {
+      const roomId = document.getElementById('roomIdInput').value.trim();
+      if (!roomId) return alert("部屋IDを入力してください");
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        const video = document.getElementById('videoPlayer');
+        video.srcObject = localStream;
+        video.muted = true; // ハウリング防止
+        video.style.display = 'block';
+        document.getElementById('setupPanel').style.display = 'none';
+
+        isHost = true;
+        peer = new Peer(roomId);
+
+        peer.on('open', (id) => {
+          document.getElementById('connectionStatus').textContent = `🔴 配信中 (ID: ${id})`;
+          startTimer();
+          appendChat("システム", `配信を開始しました！視聴者に部屋ID「${id}」を伝えてください。`);
+        });
+
+        // 視聴者からの映像リクエスト（MediaConnection）に応答
+        peer.on('call', (call) => {
+          call.answer(localStream);
+        });
+
+        // 視聴者からのデータ通信（DataConnection：チャット・投票用）を受け入れ
+        peer.on('connection', (conn) => {
+          viewerDataConns.push(conn);
+          updateViewerCount();
+
+          conn.on('open', () => {
+            // 新しく入った視聴者に現在の応援ゲージと視聴者数を同期
+            conn.send({ type: 'sync', votes: votes, count: viewerDataConns.length });
+            broadcastData({ type: 'viewerCount', count: viewerDataConns.length });
+          });
+
+          // 視聴者からチャットや投票が届いたら全員へ中継（ブロードキャスト）
+          conn.on('data', (data) => {
+            handleIncomingData(data);
+            broadcastData(data);
+          });
+
+          conn.on('close', () => {
+            viewerDataConns = viewerDataConns.filter(c => c !== conn);
+            updateViewerCount();
+            broadcastData({ type: 'viewerCount', count: viewerDataConns.length });
+          });
+        });
+
+        peer.on('error', (err) => {
+          alert("エラーが発生しました（同じ部屋IDが既に使われている可能性があります）: " + err.type);
+        });
+
+      } catch (err) {
+        alert("カメラ・マイクの使用を許可してください: " + err.message);
+      }
+    }
+
+    // 2. 【視聴者】配信者の部屋IDへP2P接続
+    function joinViewer() {
+      const roomId = document.getElementById('roomIdInput').value.trim();
+      if (!roomId) return alert("部屋IDを入力してください");
+
+      document.getElementById('setupPanel').style.display = 'none';
+      document.getElementById('connectionStatus').textContent = `🟡 接続中...`;
+
+      isHost = false;
+      peer = new Peer();
+
+      peer.on('open', () => {
+        // データ通信（チャット・投票）を配信者に接続
+        hostDataConn = peer.connect(roomId);
+
+        hostDataConn.on('open', () => {
+          document.getElementById('connectionStatus').textContent = `🟢 視聴中 (ID: ${roomId})`;
+          appendChat("システム", "配信に接続しました！");
+        });
+
+        hostDataConn.on('data', (data) => {
+          handleIncomingData(data);
+        });
+
+        hostDataConn.on('close', () => {
+          document.getElementById('connectionStatus').textContent = `⚪ 配信終了`;
+          appendChat("システム", "配信者との接続が切れました。");
+        });
+
+        // 映像・音声ストリームを配信者から受信
+        const canvas = document.createElement('canvas');
+        const dummyStream = canvas.captureStream(1);
+        const call = peer.call(roomId, dummyStream);
+
+        call.on('stream', (remoteStream) => {
+          const video = document.getElementById('videoPlayer');
+          video.srcObject = remoteStream;
+          video.muted = false;
+          video.style.display = 'block';
+          startTimer();
+        });
+      });
+
+      peer.on('error', (err) => {
+        alert("配信が見つかりません。配信者がまだ開始していないか、部屋IDが間違っています。");
+        document.getElementById('setupPanel').style.display = 'block';
+      });
+    }
+
+    // 配信者から全視聴者へデータを一斉送信
+    function broadcastData(data) {
+      viewerDataConns.forEach(conn => {
+        if (conn.open) conn.send(data);
+      });
+    }
+
+    // データを送信する共通関数
+    function dispatchData(data) {
+      if (isHost) {
+        handleIncomingData(data);
+        broadcastData(data);
+      } else if (hostDataConn && hostDataConn.open) {
+        hostDataConn.send(data);
+      } else {
+        // 未接続時はローカル表示のみ
+        handleIncomingData(data);
+      }
+    }
+
+    // 受信したデータの処理
+    function handleIncomingData(data) {
+      if (data.type === 'chat') {
+        appendChat(data.user, data.text, data.isSuperchat, data.amount);
+      } else if (data.type === 'vote') {
+        votes[data.side] += data.points;
+        updateVoltageUI();
+      } else if (data.type === 'sync') {
+        votes = data.votes;
+        updateVoltageUI();
+        document.getElementById('viewerCountBadge').textContent = `視聴者: ${data.count}人`;
+      } else if (data.type === 'viewerCount') {
+        document.getElementById('viewerCountBadge').textContent = `視聴者: ${data.count}人`;
+      }
+    }
+
+    function updateViewerCount() {
+      document.getElementById('viewerCountBadge').textContent = `視聴者: ${viewerDataConns.length}人`;
+    }
+
+    // チャット・スパチャ・投票の送信アクション
+    function sendComment() {
+      const user = document.getElementById('userNameInput').value.trim() || "匿名";
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      dispatchData({
+        type: 'chat',
+        user: user,
+        text: text,
+        isSuperchat: false,
+        amount: 0
+      });
+      input.value = '';
+    }
+
+    function sendGift(amount, label) {
+      const user = document.getElementById('userNameInput').value.trim() || "匿名";
+      dispatchData({
+        type: 'chat',
+        user: user,
+        text: `${label} を投下！！`,
+        isSuperchat: true,
+        amount: amount
+      });
+      dispatchData({
+        type: 'vote',
+        side: 'red',
+        points: Math.floor(amount / 200)
+      });
+    }
+
+    function sendVote(side) {
+      dispatchData({
+        type: 'vote',
+        side: side,
+        points: 2
+      });
+    }
+
+    function updateVoltageUI() {
+      const total = votes.red + votes.blue;
+      const redPct = Math.round((votes.red / total) * 100);
+      const bluePct = 100 - redPct;
+      document.getElementById('redPercent').textContent = redPct;
+      document.getElementById('bluePercent').textContent = bluePct;
+      document.getElementById('voltageBar').style.width = `${redPct}%`;
+    }
+
+    // UI描画（チャット・弾幕・タイマー）
+    const chatMessages = document.getElementById('chatMessages');
+    const danmakuLayer = document.getElementById('danmakuLayer');
+    const colors = ['#ff6b6b', '#6bb5ff', '#ffd93d', '#6bcb77', '#c77dff'];
+
+    function appendChat(user, text, isSuperchat = false, amount = 0) {
+      const div = document.createElement('div');
+      if (isSuperchat) {
+        div.className = 'chat-msg superchat';
+        div.innerHTML = `<span class="superchat-amount">💰 ¥${Number(amount).toLocaleString()} - ${escapeHTML(user)}</span>${escapeHTML(text)}`;
+      } else {
+        const color = colors[Math.floor(Math.random() * colors.length)];
+        div.className = 'chat-msg';
+        div.innerHTML = `<span class="chat-user" style="color:${color};">${escapeHTML(user)}:</span>${escapeHTML(text)}`;
+      }
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+
+      spawnDanmaku(text, isSuperchat ? '#fde047' : '#ffffff');
+    }
+
+    function spawnDanmaku(text, color) {
+      const span = document.createElement('span');
+      span.className = 'danmaku-item';
+      span.textContent = text;
+      span.style.color = color;
+      span.style.top = `${Math.floor(Math.random() * 80) + 5}%`;
+      danmakuLayer.appendChild(span);
+      setTimeout(() => span.remove(), 6000);
+    }
+
+    function startTimer() {
+      if (timerInterval) return;
+      let seconds = 0;
+      timerInterval = setInterval(() => {
+        seconds++;
+        const hrs = String(Math.floor(seconds / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+        const secs = String(seconds % 60).padStart(2, '0');
+        document.getElementById('timerDisplay').textContent = `● ON AIR ${hrs}:${mins}:${secs}`;
+      }, 1000);
+    }
+
+    function escapeHTML(str) {
+      return String(str).replace(/[&<>"']/g, match => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[match]));
+    }
+  </script>
+</body>
+</html>
